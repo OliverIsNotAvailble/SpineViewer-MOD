@@ -268,10 +268,10 @@ public sealed class VLoteQueue
             foreach (var item in staged)
                 if (Directory.Exists(item.Stage))
                     Directory.Delete(item.Stage, recursive: true);
-            if (Directory.Exists(groupSource))
-                foreach (var path in published)
-                    if (Directory.Exists(path))
-                        Directory.Delete(path, recursive: true);
+            // Do not remove already-published copies: deleting the original
+            // may have failed halfway, and the published HOLD copy is the
+            // recovery path. Extra copies are safer than missing assets.
+            // UniqueTarget prevents overwrites on the next attempt.
             throw;
         }
     }
