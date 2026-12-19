@@ -12,7 +12,7 @@ namespace SpineViewer.Services;
 /// top-level subfolders of the chosen root, so a folder containing several
 /// .skel files moves only when every model in it has a decision.
 /// </summary>
-public enum VLoteDecision { Pending, OK, Null }
+public enum VLoteDecision { Pending, OK, Null, Hold }
 
 public sealed class VLoteEntry
 {
@@ -44,7 +44,7 @@ public sealed class VLoteQueue
             throw new DirectoryNotFoundException(Root);
         LoadProgress();
 
-        // Exclude _Done/_Null as well as older _OK output folders, even when nested.
+        // Exclude all completed source buckets, as well as older _OK folders, even when nested.
         foreach (var group in Directory.EnumerateDirectories(Root).OrderBy(p => p, PathComparer))
         {
             var name = Path.GetFileName(group);
@@ -118,6 +118,7 @@ public sealed class VLoteQueue
         name.Equals("_OK", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("_Done", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("_Null", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("_Hold", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("_VLote_Exports", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("_EXT", StringComparison.OrdinalIgnoreCase);
 
@@ -156,7 +157,7 @@ public sealed class VLoteQueue
     public string Complete(VLoteEntry entry, VLoteDecision decision)
     {
         if (decision == VLoteDecision.Pending)
-            throw new ArgumentException("A decision must be OK or Null.", nameof(decision));
+            throw new ArgumentException("A decision must be OK, Null or Hold.", nameof(decision));
         if (!_entries.Contains(entry) || entry.Decision != VLoteDecision.Pending)
             throw new InvalidOperationException("This model has already been classified.");
 
@@ -189,62 +190,88 @@ public sealed class VLoteQueue
         if (!Directory.Exists(groupSource))
             throw new DirectoryNotFoundException(groupSource);
 
+        // A uniform decision moves the entire original directory as-is.
+        // In particular HOLD must never delete skeletons, atlases, images
+        // or other files: it is a reversible manual-review bucket.
         var allOk = group.All(e => e.Decision == VLoteDecision.OK);
         var allNull = group.All(e => e.Decision == VLoteDecision.Null);
-        if (allOk || allNull)
+        var allHold = group.All(e => e.Decision == VLoteDecision.Hold);
+        if (allOk || allNull || allHold)
         {
-            var root = Path.Combine(Root, allOk ? "_Done" : "_Null");
+            var root = Path.Combine(Root, allOk ? "_Done" : allNull ? "_Null" : "_Hold");
             var dest = UniqueTarget(root, Path.GetFileName(groupSource));
             Directory.CreateDirectory(root);
             Directory.Move(groupSource, dest);
             return dest;
         }
 
-        // Mixed decisions: copy the WHOLE group to both sides, then remove
-        // the foreign skeleton/atlas; exported videos remain in root/_EXT.
-        // Texture pages/shared resources are deliberately retained in both
-        // copies. Never delete the original until BOTH destinations exist.
-        string okTarget = UniqueTarget(Path.Combine(Root, "_Done"), Path.GetFileName(groupSource));
-        string nullTarget = UniqueTarget(Path.Combine(Root, "_Null"), Path.GetFileName(groupSource));
-        string okStage = okTarget + ".vlote-stage-" + Guid.NewGuid().ToString("N");
-        string nullStage = nullTarget + ".vlote-stage-" + Guid.NewGuid().ToString("N");
+        // Mixed decisions: stage separate directories for OK and NULL, and
+        // optionally HOLD. HOLD receives the COMPLETE unmodified source tree
+        // so it can be opened/re-exported later, even when other models in
+        // this group were classified differently.
+        var buckets = group.Select(e => e.Decision).Distinct().ToArray();
+        var staged = new List<(VLoteDecision Decision, string Target, string Stage)>();
+        var published = new List<string>();
         try
         {
-            CopyTree(groupSource, okStage);
-            CopyTree(groupSource, nullStage);
-
-            foreach (var entry in group)
+            foreach (var decision in buckets)
             {
-                var foreignCopy = entry.Decision == VLoteDecision.OK ? nullStage : okStage;
-                var relative = Path.GetRelativePath(groupSource, entry.SkelPath);
-                var foreignSkel = Path.Combine(foreignCopy, relative);
-                if (File.Exists(foreignSkel)) File.Delete(foreignSkel);
-
-                var atlas = MatchingAtlas(entry.SkelPath);
-                if (atlas is not null && File.Exists(atlas) &&
-                    !group.Any(other =>
-                        other.Decision != entry.Decision &&
-                        PathComparer.Equals(MatchingAtlas(other.SkelPath), atlas)))
+                var folder = decision switch
                 {
-                    var foreignAtlas = Path.Combine(foreignCopy, Path.GetRelativePath(groupSource, atlas));
-                    if (File.Exists(foreignAtlas)) File.Delete(foreignAtlas);
+                    VLoteDecision.OK => "_Done",
+                    VLoteDecision.Null => "_Null",
+                    VLoteDecision.Hold => "_Hold",
+                    _ => throw new InvalidOperationException("Pending model in completed group.")
+                };
+                var target = UniqueTarget(Path.Combine(Root, folder), Path.GetFileName(groupSource));
+                var stage = target + ".vlote-stage-" + Guid.NewGuid().ToString("N");
+                staged.Add((decision, target, stage));
+                CopyTree(groupSource, stage);
+
+                if (decision == VLoteDecision.Hold)
+                    continue; // Never alter or prune the HOLD copy.
+
+                // OK/NULL copies contain only their matching skeletons,
+                // retaining textures and atlases shared by matching models.
+                foreach (var entry in group.Where(e => e.Decision != decision))
+                {
+                    var relative = Path.GetRelativePath(groupSource, entry.SkelPath);
+                    var foreignSkel = Path.Combine(stage, relative);
+                    if (File.Exists(foreignSkel))
+                        File.Delete(foreignSkel);
+
+                    var atlas = MatchingAtlas(entry.SkelPath);
+                    if (atlas is not null && File.Exists(atlas) &&
+                        !group.Any(other => other.Decision == decision &&
+                            PathComparer.Equals(MatchingAtlas(other.SkelPath), atlas)))
+                    {
+                        var foreignAtlas = Path.Combine(stage, Path.GetRelativePath(groupSource, atlas));
+                        if (File.Exists(foreignAtlas))
+                            File.Delete(foreignAtlas);
+                    }
                 }
-                // Exports now live under root/_EXT and are not inside
-                // either of the source group copies.
             }
-            Directory.CreateDirectory(Path.GetDirectoryName(okTarget)!);
-            Directory.CreateDirectory(Path.GetDirectoryName(nullTarget)!);
-            Directory.Move(okStage, okTarget);
-            Directory.Move(nullStage, nullTarget);
-            // Both complete; remove source only at the end.
-            Directory.Delete(groupSource, true);
-            return $"{okTarget} + {nullTarget} (pasta mista)";
+
+            // All copies must exist before touching the source.
+            foreach (var item in staged)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(item.Target)!);
+                Directory.Move(item.Stage, item.Target);
+                published.Add(item.Target);
+            }
+            Directory.Delete(groupSource, recursive: true);
+            return string.Join(" + ", published) + " (pasta mista)";
         }
         catch
         {
-            // Do NOT delete originals. Staged output is disposable.
-            if (Directory.Exists(okStage)) Directory.Delete(okStage, true);
-            if (Directory.Exists(nullStage)) Directory.Delete(nullStage, true);
+            // An error must leave the original directory available.
+            foreach (var item in staged)
+                if (Directory.Exists(item.Stage))
+                    Directory.Delete(item.Stage, recursive: true);
+            if (Directory.Exists(groupSource))
+                foreach (var path in published)
+                    if (Directory.Exists(path))
+                        Directory.Delete(path, recursive: true);
             throw;
         }
     }
