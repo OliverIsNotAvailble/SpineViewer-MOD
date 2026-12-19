@@ -452,12 +452,18 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="8"/>
                         <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <Button x:Name="ExportButton" Grid.Column="0" Content="EXPORT → _Done"
                             Style="{StaticResource VLoteButton}"
                             Background="#236F53" BorderBrush="#419B78"
                             MinHeight="48" FontSize="13" Click="Export_Click"/>
-                    <Button x:Name="NullButton" Grid.Column="2" Content="NULL → _Null"
+                    <Button x:Name="HoldButton" Grid.Column="2" Content="HOLD → _Hold"
+                            Style="{StaticResource VLoteButton}"
+                            Background="#80632E" BorderBrush="#BD9852"
+                            MinHeight="48" FontSize="13" Click="Hold_Click"/>
+                    <Button x:Name="NullButton" Grid.Column="4" Content="NULL → _Null"
                             Style="{StaticResource VLoteButton}"
                             Background="#833E49" BorderBrush="#AE5661"
                             MinHeight="48" FontSize="13" Click="Null_Click"/>
