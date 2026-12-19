@@ -242,10 +242,10 @@ public partial class VLotePanel : UserControl
         CurrentName.Text = _queue.Current is null
             ? "Fila concluída ✔" : _queue.Current.Name;
         CurrentPath.Text = _queue.Current?.SkelPath ?? "";
-        ExportButton.IsEnabled = NullButton.IsEnabled = _queue.Current is not null;
+        ExportButton.IsEnabled = NullButton.IsEnabled = HoldButton.IsEnabled = _queue.Current is not null;
         if (_queue.Current is null)
         {
-            Publish("Terminado. Os assets foram classificados em _Done e _Null; exports ficam em _EXT.");
+            Publish("Terminado. Os assets foram classificados em _Done, _Null e _Hold; exports ficam em _EXT.");
             return;
         }
 
@@ -260,7 +260,7 @@ public partial class VLotePanel : UserControl
 
             ApplyCanvasSize();
             Publish(_active is null
-                ? "Não foi possível abrir o modelo. Verifique o atlas e selecione NULL para descartá-lo."
+                ? "Não foi possível abrir o modelo. Verifique o atlas; use HOLD para analisar depois ou NULL para descartar."
                 : "Preview carregado. Resolução, animação, zoom e skins podem ser ajustados aqui.");
             ExportButton.IsEnabled = _active is not null;
             // Explicitly select one model to populate the existing Skin and
@@ -273,7 +273,7 @@ public partial class VLotePanel : UserControl
         {
             _active = null;
             ExportButton.IsEnabled = false;
-            Publish($"Falha ao carregar: {ex.Message}. Use NULL para avançar.");
+            Publish($"Falha ao carregar: {ex.Message}. Use HOLD para preservar ou NULL para avançar.");
         }
         UpdateModelControls();
     }
@@ -328,6 +328,7 @@ public partial class VLotePanel : UserControl
         _busy = busy;
         ExportButton.IsEnabled = !busy && _active is not null;
         NullButton.IsEnabled = !busy && _queue?.Current is not null;
+        HoldButton.IsEnabled = !busy && _queue?.Current is not null;
         CancelButton.IsEnabled = busy;
         RootPath.IsEnabled = !busy;
         OutputWidth.IsEnabled = !busy;
@@ -396,6 +397,26 @@ public partial class VLotePanel : UserControl
             _cancel?.Dispose();
             _cancel = null;
             SetBusy(false);
+        }
+    }
+
+    private void Hold_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _queue?.Current is not VLoteEntry entry) return;
+        try
+        {
+            // Release file handles, but never export or alter HOLD assets.
+            UnloadModels(false);
+            var moved = _queue.Complete(entry, VLoteDecision.Hold);
+            Publish("HOLD — preservar para análise/exportação futura. " + moved);
+            LoadNext();
+        }
+        catch (Exception ex)
+        {
+            Publish("HOLD falhou. Os arquivos originais foram preservados.");
+            MessageBox.Show(ex.Message, "VLote: falha ao mover para HOLD",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+            LoadNext();
         }
     }
 
