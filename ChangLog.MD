@@ -1,5 +1,14 @@
 ## SpineViewer - Local Custom Build Changelog
 
+### Branch VLote — HOLD (2026-12-18)
+
+- Adicionado botão **HOLD → _Hold** junto a EXPORT e NULL no painel VLote. Marca o modelo para análise posterior sem executar exportação.
+- Quando todos os modelos de uma subpasta são HOLD, a pasta inteira é movida para `_Hold` **sem modificar nenhum arquivo**: skeletons, atlases, texturas e recursos continuam intactos.
+- Em subpastas com decisões mistas, `_Hold` recebe uma cópia **integral e inalterada** da pasta de origem. Os destinos `_Done` e `_Null` continuam classificados separadamente; exportações permanecem em `_EXT`.
+- O scanner ignora `_Hold` para não reprocessar itens reservados. Para revisar depois, basta abrir arquivos na pasta `_Hold` ou movê-los novamente para uma subpasta de entrada.
+- A decisão HOLD é registrada no progresso, respeita nomes únicos, não sobrescreve arquivos existentes e descarrega os recursos de preview antes da movimentação. Mudanças restritas ao branch `VLote`.
+
+
 ### Branch VLote — 0.4 (2026-11-16)
 
 - **Cor de fundo da VLote passa a ser respeitada no EXPORT.** Corrigido bug em `FFmpegVideoExporterViewModel.ExportVLote` que forçava `SFML.Graphics.Color(0,0,0,255)` para qualquer exportação sem transparência. Agora o painel captura o `SFMLRendererViewModel.BackgroundColor` no clique de EXPORT (snapshot no `VLoteExportOptions.BackgroundColor`) e o FFmpeg usa os mesmos canais RGB no canvas exportado, com alpha 255. Ex.: `#FFC0C0C0` no preview gera RGB `192,192,192` na exportação MP4/WebP/APNG sem transparência. Não altera transparência verdadeira: se `Transparent` estiver ativo, continua usando fundo RGBA `0,0,0,0`, sem imagem de fundo. Se houver BG imagem e transparência desligada, a cor escolhida fica por trás dessa imagem.
