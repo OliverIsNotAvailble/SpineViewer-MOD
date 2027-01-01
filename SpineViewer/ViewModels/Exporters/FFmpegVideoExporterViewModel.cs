@@ -181,15 +181,22 @@ namespace SpineViewer.ViewModels.Exporters
                     exporter.Duration = settings.Duration < 0
                         ? animation.Duration
                         : settings.Duration;
-                    if (exporter.Duration <= 0)
-                        throw new InvalidOperationException($"Animation has zero duration: {animation.Name}");
+                    // A zero-length animation is a static pose, not a failed
+                    // export. Even a manually supplied video duration should
+                    // not turn an empty timeline into a meaningless video.
+                    var staticPose = animation.Duration <= 0;
                     if (settings.AutoFit)
-                        SetAutoResolutionAnimated(exporter, current);
+                    {
+                        if (staticPose)
+                            SetAutoResolutionStatic(exporter, current);
+                        else
+                            SetAutoResolutionAnimated(exporter, current);
+                    }
 
                     var name = string.Join("_", new[] { model.Name, animation.Name }
                         .Select(x => string.Concat(x.Select(c =>
                             Path.GetInvalidFileNameChars().Contains(c) ? '_' : c))));
-                    var extension = "." + settings.Format.ToString().ToLowerInvariant();
+                    var extension = staticPose ? ".png" : "." + settings.Format.ToString().ToLowerInvariant();
                     var destination = Path.Combine(outputFolder, name + extension);
                     // The same animation can occur twice in different exports.
                     // Never silently overwrite a previous successful export.
@@ -200,9 +207,30 @@ namespace SpineViewer.ViewModels.Exporters
                         report?.Invoke($"{model.Name} / {animation.Name}  {done:0}/{total:0}");
                     try
                     {
-                        exporter.Export(destination, ct, current);
+                        if (staticPose)
+                        {
+                            // Use the same canvas/view/background as the video
+                            // exporter, but capture exactly one frame as PNG.
+                            using var frameExporter = new FrameExporter(settings.Width, settings.Height)
+                            {
+                                Resolution = exporter.Resolution,
+                                BackgroundColor = exporter.BackgroundColor,
+                                BackgroundImagePath = exporter.BackgroundImagePath,
+                                BackgroundImageMode = exporter.BackgroundImageMode,
+                                Center = exporter.Center,
+                                Size = exporter.Size,
+                                Rotation = exporter.Rotation
+                            };
+                            report?.Invoke($"{model.Name} / {animation.Name}: 0s → PNG estático");
+                            frameExporter.Export(destination, current);
+                        }
+                        else
+                        {
+                            exporter.Export(destination, ct, current);
+                        }
+                        ct.ThrowIfCancellationRequested();
                         if (!File.Exists(destination) || new FileInfo(destination).Length == 0)
-                            throw new IOException($"FFmpeg did not produce a valid non-empty output: {destination}");
+                            throw new IOException($"Exporter did not produce a valid non-empty output: {destination}");
                     }
                     catch
                     {
