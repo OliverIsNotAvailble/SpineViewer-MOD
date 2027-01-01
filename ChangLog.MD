@@ -1,5 +1,12 @@
 ## SpineViewer - Local Custom Build Changelog
 
+### Branch VLote — PNG para animações de 0 segundos (2027-01-01)
+
+- Animações Spine sem duração (como `calm`) deixam de abortar a exportação em lote. Cada uma gera **um PNG estático** na pasta `_EXT`, nomeado `<modelo>_<animacao>.png`, enquanto animações com duração maior que zero continuam sendo exportadas no formato de vídeo selecionado.
+- O PNG usa o renderizador interno de frames e respeita resolução, posição/rotação da câmera, autoenquadramento estático, imagem/cor de fundo e transparência. A saída é verificada antes da classificação do modelo.
+- A exportação segue o mesmo fluxo de staging, cancelamento e proteção contra sobrescrita do VLote.
+
+
 ### Branch VLote — HOLD (2026-12-18)
 
 - Adicionado botão **HOLD → _Hold** junto a EXPORT e NULL no painel VLote. Marca o modelo para análise posterior sem executar exportação.
